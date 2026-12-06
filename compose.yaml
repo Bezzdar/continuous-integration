@@ -1,0 +1,80 @@
+services:
+  postgres:
+    image: postgres:17.6-alpine
+    environment:
+      POSTGRES_USER: ci
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: account
+    ports: ['127.0.0.1:5432:5432']
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ci -d account']
+      interval: 5s
+      retries: 20
+  redis:
+    image: redis:7.4.5-alpine
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes: [redis_data:/data]
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      retries: 20
+  kafka:
+    image: apache/kafka:4.1.2
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    volumes: [kafka_data:/var/lib/kafka/data]
+    healthcheck:
+      test: ['CMD-SHELL', '/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1']
+      interval: 10s
+      retries: 30
+  kafka-ui:
+    image: provectuslabs/kafka-ui:v0.7.2
+    environment:
+      KAFKA_CLUSTERS_0_NAME: local
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+    ports: ['127.0.0.1:29093:8080']
+    depends_on: [kafka]
+  account:
+    build: ./account
+    environment:
+      PORT: 9000
+      DB_HOST: postgres
+      DB_USER: ci
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: account
+    ports: ['127.0.0.1:9000:9000']
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://localhost:9000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      retries: 10
+  auth:
+    build: ./auth
+    environment:
+      PORT: 9001
+    ports: ['127.0.0.1:9001:9001']
+    depends_on:
+      redis: {condition: service_healthy}
+      account: {condition: service_healthy}
+  transaction:
+    build: ./transaction
+    environment:
+      PORT: 9002
+    ports: ['127.0.0.1:9002:9002']
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+volumes:
+  postgres_data:
+  redis_data:
+  kafka_data:
