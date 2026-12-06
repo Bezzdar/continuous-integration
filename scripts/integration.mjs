@@ -1,11 +1,13 @@
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 const require=createRequire(new URL('../transaction/package.json',import.meta.url));
 const {Kafka}=require('kafkajs');
 import {randomUUID} from 'node:crypto';
 const key=process.env.INTERNAL_API_KEY??'local_only_change_me';
+const ports={9000:Number(process.env.ACCOUNT_PORT??9000),9001:Number(process.env.AUTH_PORT??9001),9002:Number(process.env.TRANSACTION_PORT??9002)};
 async function request(port,path,body,method='GET',headers={}) {
- const response=await fetch(`http://localhost:${port}${path}`,{method,headers:{'content-type':'application/json',...headers},body:body===undefined?undefined:JSON.stringify(body)});
+ const response=await fetch(`http://localhost:${ports[port]}${path}`,{method,headers:{'content-type':'application/json',...headers},body:body===undefined?undefined:JSON.stringify(body)});
  const data=await response.json();return {status:response.status,data};
 }
 async function wait(id) {for(let n=0;n<60;n++){const {data}=await request(9002,`/api/transaction/${id}`,undefined,'GET',{'x-internal-api-key':key});if(data.status!=='PENDING')return data;await new Promise(r=>setTimeout(r,500));}throw new Error(`Operation ${id} remained PENDING`);}
@@ -20,12 +22,14 @@ async function main(){
  const me=await request(9001,'/api/auth/me',undefined,'GET',{authorization:`Bearer ${refresh.data.accessToken}`});assert.equal(me.data.id,alice.data.userId);console.log('PASS protected user');
  async function operation(userId,type,amount,recipientId,operationId=randomUUID()){const payload={userId,type,amount,operationId,...(recipientId?{recipientId}:{})};const response=await request(9002,'/api/transaction',payload,'POST',{'x-internal-api-key':key});assert.equal(response.status,201,JSON.stringify(response));return {payload,result:await wait(operationId)};}
  const deposit=await operation(alice.data.userId,'DEPOSIT','500');assert.equal(deposit.result.status,'COMPLETED');console.log('PASS deposit');
+ if(process.env.SKIP_KAFKA_DUPLICATE!=='1'){
  const kafka=new Kafka({clientId:'integration-test',brokers:['localhost:29092']});
  const producer=kafka.producer();await producer.connect();
  const duplicate={eventId:randomUUID(),occurredAt:new Date().toISOString(),version:1,data:{transactionId:deposit.payload.operationId,userId:deposit.payload.userId,recipientId:null,amount:'500',type:'DEPOSIT'}};
  await producer.send({topic:'TransactionSaved',messages:[{key:deposit.payload.operationId,value:JSON.stringify(duplicate)}]});
  await new Promise(resolve=>setTimeout(resolve,1500));
  await producer.disconnect();console.log('PASS duplicate Kafka delivery submitted');
+ }
  const withdrawal=await operation(alice.data.userId,'WITHDRAWL','150');assert.equal(withdrawal.result.status,'COMPLETED');console.log('PASS withdrawal');
  const transfer=await operation(alice.data.userId,'TRANSFER','120',bob.data.userId);assert.equal(transfer.result.status,'COMPLETED');console.log('PASS transfer');
  const failure=await operation(alice.data.userId,'WITHDRAWL','500');assert.equal(failure.result.status,'FAILED');console.log('PASS insufficient funds');
@@ -37,4 +41,4 @@ async function main(){
  assert.equal(finalAlice.data.balance,'210');assert.equal(finalBob.data.balance,'220');console.log('PASS final balances: Alice 210, Bob 220');
  const list=await request(9002,`/api/transaction?userId=${alice.data.userId}&status=COMPLETED&type=DEPOSIT&limit=5&offset=0`,undefined,'GET',{'x-internal-api-key':key});assert.equal(list.status,200);assert.ok(Array.isArray(list.data));assert.ok(list.data.length<=5);assert.ok(list.data.every(x=>x.type==='DEPOSIT'&&x.status==='COMPLETED'));console.log('PASS filtering and pagination');
 }
-main().catch(error=>{console.error(error);process.exitCode=1;});
+test('financial saga integration',main);

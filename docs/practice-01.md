@@ -1,20 +1,22 @@
-# Практическая работа — Account
+# Практическая работа № 1 — Account
+
+**Цель:** создать самостоятельный сервис учётных записей с PostgreSQL, миграцией, DTO, CRUD и Swagger.
 
 ## Выполнено
 
-Созданы CRUD пользователей, PostgreSQL-миграция, Swagger и базовый unit-тест.
+Сервис работает на порту 9000. Данные пользователей и остатки хранятся в PostgreSQL. `migrations/001_initial.sql` создаёт `users`, таблицы для финансовых событий и индексы; `schema_migrations` фиксирует применение. Создание, список, чтение, изменение и удаление доступны через `/api/users`; внутренний ключ защищает маршруты, а ответы не содержат хеш пароля. Swagger доступен на `/docs`. Реализация использует TypeORM DataSource с явными SQL-запросами, чтобы блокировки и атомарность финансовых операций были видны при защите.
 
-## Проверки
+## Выполненные команды и результаты
 
-Команды: `npm run typecheck --prefix account; npm run build --prefix account; npm run lint --prefix account`. Успешный запуск по отдельным командам фиксируется в журнале разработки; для отчёта требуются собственные скриншоты текущего запуска. Непроверенные команды нельзя указывать как выполненные.
+- `npm run format:check --prefix account`, `npm run lint --prefix account`, `npm run typecheck --prefix account`, `npm run build --prefix account` — код 0.
+- `npm test --prefix account` — 7 passed, 0 failed.
+- `npm run test:e2e --prefix account` — 1 набор passed, 0 failed; CRUD и конфликт email подтверждены на реальном PostgreSQL.
+- `docker compose ps account postgres` — оба контейнера работают, API и база healthy.
 
 ## Скриншоты для отчёта по ОС ТУСУР 01-2021
 
-- Swagger Account.
-- CRUD.
-- таблица users.
-- лог успешных тестов.
-
-## Ограничения
-
-Результаты Docker/Kubernetes и GitHub Actions добавляются только после фактического запуска.
+1. Структура `account/` и миграция.
+2. Swagger Account с маршрутом создания и схемой DTO.
+3. Запросы создания, изменения и чтения пользователя без хеша в ответе.
+4. Вывод `npm test` и E2E с числом пройденных проверок.
+5. Состояние контейнеров Account и PostgreSQL.

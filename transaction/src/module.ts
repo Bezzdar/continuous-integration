@@ -261,7 +261,7 @@ class HealthController {
 class TransactionController {
   constructor(private readonly service: TransactionService) {}
   private check(key: string | undefined) {
-    if (key !== (process.env.INTERNAL_API_KEY ?? "test_only_internal_key"))
+    if (!process.env.INTERNAL_API_KEY || key !== process.env.INTERNAL_API_KEY)
       throw new UnauthorizedException();
   }
   @Post() create(

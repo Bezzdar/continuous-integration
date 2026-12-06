@@ -1,32 +1,67 @@
-# Continuous Integration — Account, Auth и Transaction
+# Continuous Integration — учебный проект микросервисов
 
-Учебный проект по дисциплине «Обеспечение непрерывной интеграции» на основе глав 1–5 пособия Ю. Ю. Поповой и отчёта по практике № 4. **Текущий статус:** код находится в разработке; интеграционные проверки и GitHub Actions ещё не запускались.
+Реализация практических работ 1–5 по дисциплине «Обеспечение непрерывной интеграции» на локальном Arch Linux. Основа — пособие Ю. Ю. Поповой «Node.js: разработка приложений в микросервисной архитектуре с нуля» и приложенные отчёты предыдущих практик. Система состоит из независимых Account, Auth и Transaction, PostgreSQL, Redis и Kafka в режиме KRaft.
+
+**Локальная проверка 6 декабря 2026 г.:** `make test` завершилась с кодом 0. Unit: Account 7, Auth 4, Transaction 7; E2E, финансовый сценарий и три сценария восстановления также пройдены. Все три Docker-образа собраны. В kind проверены готовность всех Deployment, работа финансового сценария через Service и масштабирование Account до двух реплик. **GitHub Actions ещё не запускались:** репозиторий не опубликован и `gh` не авторизован.
+
+После публикации добавьте реальные бейджи для четырёх workflow. Шаблон и команда для их создания находятся в [инструкции по GitHub](docs/github.md). Пустые или вымышленные бейджи намеренно не показаны.
 
 ## Архитектура
 
 ```mermaid
 flowchart LR
- Client --> Auth
- Auth --> Redis
- Auth --> Account
- Client --> Transaction
- Transaction --> PGt[(PostgreSQL Transaction)]
- Transaction --> Kafka
- Kafka --> Account
- Account --> PGa[(PostgreSQL Account)]
- Account --> Kafka
- Kafka --> Transaction
+    Client[Клиент] --> Auth[Auth :9001]
+    Client --> Transaction[Transaction :9002]
+    Auth --> Redis[(Redis)]
+    Auth --> Account[Account :9000]
+    Transaction --> TransactionDB[(PostgreSQL: transaction)]
+    Transaction -- TransactionSaved через outbox --> Kafka[(Kafka KRaft)]
+    Kafka --> Account
+    Account --> AccountDB[(PostgreSQL: account)]
+    Account -- BalanceChanged через outbox --> Kafka
+    Kafka --> Transaction
 ```
 
-Суммы хранятся как `bigint` в копейках и передаются строкой. Transaction сохраняет `PENDING` и `TransactionSaved` в одной транзакции. Account обрабатывает событие с блокировкой строк балансов и сохраняет `BalanceChanged` через outbox. Повторную доставку отсекает inbox и уникальный `operationId`. Статусы: `PENDING`, `COMPLETED`, `FAILED`; типы: `DEPOSIT`, `WITHDRAWL`, `TRANSFER`.
+Transaction создаёт `PENDING` и запись outbox в одной транзакции. Account получает `TransactionSaved`, блокирует строки пользователей в порядке UUID, меняет балансы атомарно и отправляет `BalanceChanged` через свою outbox. Таблицы inbox и уникальный `operationId` защищают от повторной доставки. Клиент проверяет итог через `GET`: `COMPLETED` или `FAILED`. Суммы — целые копейки в PostgreSQL `bigint`, в JSON — строки. Написание `WITHDRAWL` сохранено для совместимости.
 
-## Запуск
+## Состав и версии
 
-Требуются Docker Engine, Compose, Node.js 22+ и npm. Подготовка Arch Linux описана в [docs/setup-arch.md](docs/setup-arch.md). Выполнить `make setup`, затем `make up`. Проверить `make status` и `make logs`. Остановить без удаления томов: `make down`.
+- Node.js 22 в контейнерах, TypeScript 5.9, NestJS 11.2, TypeORM 0.3.31;
+- PostgreSQL 17.6, Redis 7.4.5, Kafka 4.1.2 KRaft, Kafka UI 0.7.2;
+- bcrypt, JWT с отдельными access/refresh ключами, одноразовый refresh `jti` в Redis;
+- Docker Compose, kind/Kubernetes, Jest и Node Test Runner, GitHub Actions.
 
-Swagger: [Account](http://localhost:9000/docs), [Auth](http://localhost:9001/docs), [Transaction](http://localhost:9002/docs). [Kafka UI](http://localhost:29093).
+Каждый сервис имеет собственные `package.json`, `package-lock.json`, тесты, `Dockerfile` и сборку. SQL-миграции применяются при старте под блокировкой PostgreSQL и учитываются в `schema_migrations`. Dockerfile используют два этапа и пользователя `node`.
 
-`make test-account`, `make test-auth`, `make test-transaction` запускают тесты отдельных сервисов. `make test-integration` проверяет API запущенной системы; `make demo` запускает тот же сценарий с выводом результатов. Полный набор: `make test`.
+## Структура
+
+```text
+account/                 Account API, обработчик Kafka, миграция, тесты
+auth/                    Регистрация, JWT, Redis, тесты
+transaction/             Финансовое API, Saga, миграция, тесты
+infrastructure/postgres/ Скрипт создания второй базы
+infrastructure/kubernetes/ Манифесты локального кластера
+scripts/                 E2E, интеграция, recovery и демонстрация
+docs/                    Практики 1–5, архитектура, защита, GitHub
+.github/workflows/       Четыре независимых CI workflow
+compose.yaml, Makefile, .env.example
+```
+
+## Подготовка и запуск
+
+Нужны Docker Engine с работающим daemon, Compose, Node.js 22+ и npm. Для Arch Linux см. [подготовку системы](docs/setup-arch.md). На другом Linux установите эквивалентные инструменты.
+
+```sh
+make setup       # создаёт локальный .env и устанавливает зависимости из lock-файлов
+make up          # собирает и запускает систему, ждёт healthcheck
+make status     # состояние контейнеров
+make logs       # журналы
+make down       # остановка без удаления данных
+```
+
+Локальный `.env` не публикуется. Его значения предназначены только для демонстрации; для собственной установки задайте уникальные `POSTGRES_PASSWORD`, `INTERNAL_API_KEY`, `JWT_ACCESS_SECRET` и `JWT_REFRESH_SECRET` **до первого запуска**. PostgreSQL, Redis и Kafka используют именованные тома; `make down` их сохраняет.
+
+Swagger: [Account](http://localhost:9000/docs), [Auth](http://localhost:9001/docs), [Transaction](http://localhost:9002/docs). [Kafka UI](http://localhost:29093). Все порты опубликованы только на `127.0.0.1`.
 
 ## API
 
@@ -36,12 +71,29 @@ Swagger: [Account](http://localhost:9000/docs), [Auth](http://localhost:9001/doc
 | Auth | `POST /api/auth/register`, `/login`, `/refresh`; `GET /api/auth/me` |
 | Transaction | `POST/GET /api/transaction`, `GET /api/transaction/:id` |
 
-Для финансового API нужен заголовок `x-internal-api-key`. Первоначальный ответ `POST` означает сохранение операции; конечный статус нужно получать через `GET`.
+Для Account и Transaction нужен заголовок `x-internal-api-key`. `POST /api/transaction` принимает `userId`, `operationId`, `type`, `amount` и для перевода `recipientId`. `GET /api/transaction` поддерживает `userId`, `status`, `type`, `limit`, `offset`. API Auth выдаёт JWT access и refresh; повторно использованный refresh-токен отклоняется.
 
-## GitHub Actions
+## Тесты и демонстрация
 
-Отдельные workflow лежат в `.github/workflows`. Инструкция по публикации и просмотру логов — [docs/github.md](docs/github.md). Бейджи добавляются после публикации, когда будет известно имя владельца репозитория и появятся реальные запуски.
+```sh
+make test-account
+make test-auth
+make test-transaction
+make test-integration
+make test
+make demo
+```
 
-## Практические работы
+Тесты запускают реальную инфраструктуру. `make demo` регистрирует двух новых пользователей и показывает вход, обновление токена, пополнение, списание, перевод и итоговые остатки. Интеграционный тест также проверяет недостаточность средств, повторный запрос, HTTP 409, повторную доставку Kafka-события, конкурентные операции и фильтрацию. Recovery-тест временно останавливает **только контейнеры этого проекта**: Kafka, Account и Transaction. `make test` и отдельные `make test-*` создают собственный временный Compose project с отдельными томами PostgreSQL, Redis и Kafka. Если основная копия запущена, они временно останавливают только её, после тестов удаляют тестовые тома и возвращают основной стенд. Тестовые пользователи имеют уникальные адреса `example.test`. GitHub Actions запускают тесты в отдельном runner.
 
-Текущий план и ограничения — [docs/plan.md](docs/plan.md). Отчёты и результаты проверок должны фиксироваться после фактического запуска.
+## GitHub Actions и публикация
+
+[account.yml](.github/workflows/account.yml), [auth.yml](.github/workflows/auth.yml) и [transaction.yml](.github/workflows/transaction.yml) выполняют `npm ci`, форматирование, линтинг, TypeScript, сборку, unit с покрытием и E2E; [integration.yml](.github/workflows/integration.yml) запускает финансовый и recovery-тесты на PostgreSQL, Redis и Kafka. Все workflow срабатывают на push, pull request и `workflow_dispatch`. Названия и количество тестов видны в логах; JSON-отчёты и покрытие публикуются как артефакты. Подробный порядок создания публичного репозитория и просмотра запусков — [docs/github.md](docs/github.md).
+
+## Kubernetes
+
+Манифесты находятся в [infrastructure/kubernetes/all.yaml](infrastructure/kubernetes/all.yaml); пошаговое развёртывание — в [docs/kubernetes.md](docs/kubernetes.md). Проверены семь Deployment, PVC и probes. Account масштабировался до двух готовых реплик; полный финансовый сценарий прошёл через Service с двумя репликами.
+
+## Документы для защиты
+
+[Архитектура](docs/architecture.md), [практики 1–5](docs/practice-01.md), [журнал проверок](docs/verification.md), [сценарий защиты](docs/defense.md). Оставшееся ограничение: реальные GitHub Actions будут подтверждены только после публикации и запуска на GitHub.

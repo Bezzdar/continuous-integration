@@ -16,6 +16,13 @@ import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import Redis from "ioredis";
 import { randomUUID } from "crypto";
+function requiredSecret(name: string): string {
+  const value = process.env[name];
+  if (value) return value;
+  if (process.env.NODE_ENV === "test")
+    return "unit_test_only_secret_32_characters_" + name;
+  throw new Error(`${name} is required`);
+}
 class Credentials {
   @ApiProperty() @IsEmail() email!: string;
   @ApiProperty() @IsString() @MinLength(8) password!: string;
@@ -35,9 +42,9 @@ export class AuthService implements OnModuleDestroy {
     lazyConnect: true,
   });
   private accountUrl = process.env.ACCOUNT_URL ?? "http://localhost:9000";
-  private secret =
-    process.env.JWT_SECRET ?? "test_only_secret_change_before_deploy_32";
-  private key = process.env.INTERNAL_API_KEY ?? "test_only_internal_key";
+  private accessSecret = requiredSecret("JWT_ACCESS_SECRET");
+  private refreshSecret = requiredSecret("JWT_REFRESH_SECRET");
+  private key = requiredSecret("INTERNAL_API_KEY");
   async onModuleDestroy() {
     this.redis.disconnect();
   }
@@ -79,21 +86,32 @@ export class AuthService implements OnModuleDestroy {
   private async tokens(user: Account) {
     const accessToken = jwt.sign(
       { sub: user.id, email: user.email },
-      this.secret,
+      this.accessSecret,
       { expiresIn: "15m" },
     );
-    const refreshToken = randomUUID();
-    await this.redis.set(
-      "refresh:" + refreshToken,
-      user.id,
-      "EX",
-      7 * 24 * 3600,
+    const jti = randomUUID();
+    const refreshToken = jwt.sign(
+      { sub: user.id, typ: "refresh", jti },
+      this.refreshSecret,
+      { expiresIn: "7d" },
     );
+    await this.redis.set("refresh:" + jti, user.id, "EX", 7 * 24 * 3600);
     return { userId: user.id, accessToken, refreshToken };
   }
   async refresh(dto: Refresh) {
-    const id = await this.redis.getdel("refresh:" + dto.refreshToken);
-    if (!id) throw new UnauthorizedException();
+    let payload: { sub: string; typ: string; jti: string };
+    try {
+      payload = jwt.verify(
+        dto.refreshToken,
+        this.refreshSecret,
+      ) as typeof payload;
+    } catch {
+      throw new UnauthorizedException();
+    }
+    if (payload.typ !== "refresh" || !payload.jti || !payload.sub)
+      throw new UnauthorizedException();
+    const id = await this.redis.getdel("refresh:" + payload.jti);
+    if (!id || id !== payload.sub) throw new UnauthorizedException();
     const response = await this.account("/api/users/" + id);
     if (!response.ok) throw new UnauthorizedException();
     return this.tokens((await response.json()) as Account);
@@ -102,7 +120,8 @@ export class AuthService implements OnModuleDestroy {
     if (!header?.startsWith("Bearer ")) throw new UnauthorizedException();
     let id: string;
     try {
-      id = (jwt.verify(header.slice(7), this.secret) as { sub: string }).sub;
+      id = (jwt.verify(header.slice(7), this.accessSecret) as { sub: string })
+        .sub;
     } catch {
       throw new UnauthorizedException();
     }

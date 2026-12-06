@@ -89,19 +89,20 @@ class AccountService implements OnModuleInit, OnModuleDestroy {
     return rows.map((row) => this.public(row));
   }
   async update(id: string, input: UpdateUserDto) {
-    const rows: UserRow[] = await this.db.query(
+    const result: [UserRow[], number] = await this.db.query(
       "UPDATE users SET name=$2 WHERE id=$1 RETURNING *",
       [id, input.name],
     );
-    if (!rows[0]) throw new NotFoundException();
-    return this.public(rows[0]);
+    const row = result[0][0];
+    if (!row) throw new NotFoundException();
+    return this.public(row);
   }
   async remove(id: string) {
-    const rows: UserRow[] = await this.db.query(
+    const result: [UserRow[], number] = await this.db.query(
       "DELETE FROM users WHERE id=$1 RETURNING *",
       [id],
     );
-    if (!rows[0]) throw new NotFoundException();
+    if (!result[0][0]) throw new NotFoundException();
     return { deleted: true };
   }
   private public(row: UserRow) {
@@ -126,12 +127,12 @@ class AccountController {
     @Body() dto: CreateUserDto,
     @Headers("x-internal-api-key") key: string,
   ) {
-    if (key !== (process.env.INTERNAL_API_KEY ?? "test_only_internal_key"))
+    if (!process.env.INTERNAL_API_KEY || key !== process.env.INTERNAL_API_KEY)
       throw new UnauthorizedException();
     return this.service.create(dto);
   }
   private check(key: string) {
-    if (key !== (process.env.INTERNAL_API_KEY ?? "test_only_internal_key"))
+    if (!process.env.INTERNAL_API_KEY || key !== process.env.INTERNAL_API_KEY)
       throw new UnauthorizedException();
   }
   @Get() list(@Headers("x-internal-api-key") key: string) {
@@ -168,7 +169,7 @@ class InternalController {
     @Param("email") email: string,
     @Headers("x-internal-api-key") key: string,
   ) {
-    if (key !== (process.env.INTERNAL_API_KEY ?? "test_only_internal_key"))
+    if (!process.env.INTERNAL_API_KEY || key !== process.env.INTERNAL_API_KEY)
       throw new UnauthorizedException();
     return this.service.credentials(email);
   }

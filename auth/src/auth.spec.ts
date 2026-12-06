@@ -1,5 +1,6 @@
 import { UnauthorizedException } from "@nestjs/common";
 import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
 import { AuthService } from "./module";
 describe("AuthService", () => {
   afterEach(() => jest.restoreAllMocks());
@@ -7,17 +8,15 @@ describe("AuthService", () => {
     const set = jest.fn().mockResolvedValue("OK");
     const service = new AuthService();
     Object.assign(service, { redis: { set } });
-    const fetchMock = jest
-      .spyOn(global, "fetch")
-      .mockResolvedValue({
-        ok: true,
-        status: 201,
-        json: async () => ({
-          id: "user-1",
-          email: "student@example.test",
-          balance: "0",
-        }),
-      } as Response);
+    const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue({
+      ok: true,
+      status: 201,
+      json: async () => ({
+        id: "user-1",
+        email: "student@example.test",
+        balance: "0",
+      }),
+    } as Response);
     const result = await service.register({
       email: "student@example.test",
       password: "StrongPass123",
@@ -28,21 +27,30 @@ describe("AuthService", () => {
     expect(sent.passwordHash).not.toBe("StrongPass123");
     expect(await bcrypt.compare("StrongPass123", sent.passwordHash)).toBe(true);
     expect(result.accessToken).toBeTruthy();
+    const refresh = jwt.verify(
+      result.refreshToken,
+      "unit_test_only_secret_32_characters_JWT_REFRESH_SECRET",
+    ) as { typ: string };
+    expect(refresh.typ).toBe("refresh");
+    expect(() =>
+      jwt.verify(
+        result.refreshToken,
+        "unit_test_only_secret_32_characters_JWT_ACCESS_SECRET",
+      ),
+    ).toThrow();
     expect(set).toHaveBeenCalledTimes(1);
   });
   it("rejects a wrong password", async () => {
     const hash = await bcrypt.hash("correct-password", 4);
     const service = new AuthService();
-    jest
-      .spyOn(global, "fetch")
-      .mockResolvedValue({
-        ok: true,
-        json: async () => ({
-          id: "user-1",
-          email: "student@example.test",
-          password_hash: hash,
-        }),
-      } as Response);
+    jest.spyOn(global, "fetch").mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        id: "user-1",
+        email: "student@example.test",
+        password_hash: hash,
+      }),
+    } as Response);
     await expect(
       service.login({
         email: "student@example.test",

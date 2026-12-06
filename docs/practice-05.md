@@ -1,20 +1,27 @@
-# Практическая работа — Docker и Kubernetes
+# Практическая работа № 5 — Docker и Kubernetes
+
+**Цель:** воспроизводимый локальный запуск и развёртывание микросервисов.
 
 ## Выполнено
 
-Подготовлены Dockerfile, Compose и манифесты Kubernetes. Сборка и развёртывание пока не проверены: Docker, kind и kubectl не установлены.
+У каждого сервиса многоступенчатый Dockerfile и непривилегированный пользователь `node`. Compose запускает семь постоянных компонентов и одноразовый `kafka-init`, проверяет готовность, применяет миграции и использует постоянные тома PostgreSQL, Redis и Kafka. Kubernetes-манифест содержит Namespace, ConfigMap, Secret, Deployment, Service, PVC, readiness и liveness probes. Для PostgreSQL, Redis и Kafka выбрана стратегия `Recreate`, чтобы не запускать два экземпляра с одним томом.
 
-## Проверки
+## Выполненные команды и результаты
 
-Команды: `Нет выполненных контейнерных команд`. Успешный запуск по отдельным командам фиксируется в журнале разработки; для отчёта требуются собственные скриншоты текущего запуска. Непроверенные команды нельзя указывать как выполненные.
+- `make up` — код 0; все семь сервисов запущены. API, PostgreSQL, Redis и Kafka healthy.
+- `docker compose config --quiet` — код 0.
+- `docker compose up --build --wait -d` — три образа успешно собраны.
+- `kind create cluster --name ci-lab` — кластер создан.
+- `kubectl apply -f infrastructure/kubernetes/all.yaml` — ресурсы созданы.
+- `kubectl -n continuous-integration get deployments,pods,svc,pvc` — семь Deployment готовы, три PVC Bound.
+- `kubectl -n continuous-integration scale deploy/account --replicas=2` — Account 2/2; полный финансовый сценарий через port-forward прошёл с балансами 210 и 220 копеек.
 
-## Скриншоты для отчёта по ОС ТУСУР 01-2021
+При первом развёртывании Kafka не могла получить доступ к KRaft-контроллеру через Service до readiness. Исправлено указанием `localhost:9093` внутри Kafka Pod. Попытка перенести официальные многоархитектурные образы в kind через `kind load` завершилась ошибкой отсутствующего digest; Kubernetes скачал их из реестра, после чего они запустились.
 
-- docker compose ps.
-- docker images.
-- kubectl get pods,svc,pvc.
-- масштабирование Account.
+## Скриншоты
 
-## Ограничения
-
-Результаты Docker/Kubernetes и GitHub Actions добавляются только после фактического запуска.
+1. Три Docker-образа и `docker compose ps`.
+2. Состояние томов и healthcheck.
+3. `kubectl get deployments,pods,svc,pvc` с готовыми ресурсами.
+4. Масштабирование Account 2/2.
+5. Лог финансового сценария через Kubernetes Service.

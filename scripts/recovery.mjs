@@ -1,6 +1,8 @@
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
+test('Kafka and service recovery',async()=>{
 const key=process.env.INTERNAL_API_KEY??'local_only_change_me';
 function compose(...args){execFileSync('docker',['compose',...args],{stdio:'inherit'});}
 async function request(port,path,body,method='GET',keyHeader=false){const response=await fetch(`http://localhost:${port}${path}`,{method,headers:{'content-type':'application/json',...(keyHeader?{'x-internal-api-key':key}:{})},body:body?JSON.stringify(body):undefined});return {status:response.status,data:await response.json()};}
@@ -23,3 +25,5 @@ try {
  compose('start','kafka');kafkaStopped=false;await wait(transactionId);console.log('PASS Transaction publishes stored outbox after restart');
  const user=await request(9000,`/api/users/${userId}`,undefined,'GET',true);assert.equal(user.data.balance,'30');console.log('PASS final balance after recovery');
 } finally {if(kafkaStopped) compose('start','kafka');if(accountStopped) compose('start','account');}
+
+});
