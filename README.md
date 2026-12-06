@@ -69,7 +69,7 @@ docker compose ps
 node scripts/integration.mjs
 ```
 
-При повторном показе первые четыре команды уже не нужны: откройте PowerShell в `continuous-integration` и выполните `docker compose up --wait -d`, затем `node scripts/integration.mjs`. Скрипт создаёт новых тестовых пользователей при каждом запуске. Успешный вывод содержит `PASS registration`, `PASS login`, `PASS deposit`, `PASS withdrawal`, `PASS transfer` и `PASS final balances: Alice 210, Bob 220`. В конце можно остановить контейнеры командой `docker compose down`; данные при этом сохраняются. Команды `make` и локальный kind-кластер с Arch Linux для такого показа не нужны.
+При повторном показе первые четыре команды уже не нужны: откройте PowerShell в `continuous-integration` и выполните `docker compose up --wait -d`, затем `node scripts/integration.mjs`. Скрипт создаёт новых тестовых пользователей при каждом запуске. Успешный вывод содержит `PASS registration`, `PASS login`, `PASS deposit`, `PASS withdrawal`, `PASS transfer` и `PASS final balances: Alice 210, Bob 220`. В конце можно остановить контейнеры командой `docker compose down`; данные при этом сохраняются. Команды `make` и локальный kind-кластер с Arch Linux для такого показа не нужны. PostgreSQL доступен сервисам внутри Docker и не занимает порт `5432` ноутбука.
 
 Для объяснения кода откройте три Swagger-страницы и Kafka UI по адресам ниже. Для подтверждения тестирования покажите четыре зелёных GitHub Actions workflow и их логи в браузере.
 
