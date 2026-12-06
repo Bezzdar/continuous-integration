@@ -3,7 +3,7 @@ setup:
 	@test -f .env || cp .env.example .env
 	@for s in account auth transaction; do npm ci --prefix $$s; done
 up:
-	docker compose up --build -d
+	docker compose up --build --wait -d
 down:
 	docker compose down
 status:
@@ -22,5 +22,6 @@ test-transaction:
 	npm run test:e2e --prefix transaction
 test-integration:
 	node scripts/integration.mjs
+	node scripts/recovery.mjs
 demo:
 	node scripts/integration.mjs

@@ -1,3 +1,4 @@
+import { rejectBalanceChange, FinancialType } from "./balance";
 import { Injectable, OnModuleInit, OnModuleDestroy } from "@nestjs/common";
 import { DataSource } from "typeorm";
 import { Kafka, Producer, Consumer } from "kafkajs";
@@ -97,24 +98,12 @@ export class FinanceWorker implements OnModuleInit, OnModuleDestroy {
       );
       const sender = users.find((user) => user.id === d.userId);
       const recipient = users.find((user) => user.id === d.recipientId);
-      let failure: string | null = null;
-      if (!sender || (d.type === "TRANSFER" && !recipient))
-        failure = "User not found";
-      else if (amount <= 0n || amount > 9223372036854775807n)
-        failure = "Invalid amount";
-      else if (d.type !== "DEPOSIT" && BigInt(sender.balance) < amount)
-        failure = "Insufficient funds";
-      else if (
-        d.type === "DEPOSIT" &&
-        BigInt(sender.balance) + amount > 9223372036854775807n
-      )
-        failure = "Balance limit exceeded";
-      else if (
-        d.type === "TRANSFER" &&
-        recipient &&
-        BigInt(recipient.balance) + amount > 9223372036854775807n
-      )
-        failure = "Balance limit exceeded";
+      const failure = rejectBalanceChange(
+        d.type as FinancialType,
+        amount,
+        sender ? BigInt(sender.balance) : undefined,
+        recipient ? BigInt(recipient.balance) : undefined,
+      );
       if (!failure && sender) {
         if (d.type === "DEPOSIT")
           await q.query("UPDATE users SET balance=balance+$2 WHERE id=$1", [
