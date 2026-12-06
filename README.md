@@ -55,6 +55,26 @@ compose.yaml, Makefile, .env.example
 
 Нужны Docker Engine с работающим daemon, Compose, Node.js 22+ и npm. Для Kubernetes также потребуются `kind` и `kubectl`.
 
+### Демонстрация с Windows-ноутбука
+
+Установите Git for Windows, Node.js LTS и Docker Desktop с Linux containers. Запустите Docker Desktop и дождитесь сообщения о готовности. Откройте **PowerShell** в папке, где хотите хранить проект, и выполните команды по очереди:
+
+```powershell
+git clone https://github.com/Bezzdar/continuous-integration.git
+cd continuous-integration
+Copy-Item .env.example .env
+npm.cmd ci --prefix transaction
+docker compose up --build --wait -d
+docker compose ps
+node scripts/integration.mjs
+```
+
+При повторном показе первые четыре команды уже не нужны: откройте PowerShell в `continuous-integration` и выполните `docker compose up --wait -d`, затем `node scripts/integration.mjs`. Скрипт создаёт новых тестовых пользователей при каждом запуске. Успешный вывод содержит `PASS registration`, `PASS login`, `PASS deposit`, `PASS withdrawal`, `PASS transfer` и `PASS final balances: Alice 210, Bob 220`. В конце можно остановить контейнеры командой `docker compose down`; данные при этом сохраняются. Команды `make` и локальный kind-кластер с Arch Linux для такого показа не нужны.
+
+Для объяснения кода откройте три Swagger-страницы и Kafka UI по адресам ниже. Для подтверждения тестирования покажите четыре зелёных GitHub Actions workflow и их логи в браузере.
+
+### Запуск на Linux
+
 ```sh
 make setup       # создаёт локальный .env и устанавливает зависимости из lock-файлов
 make up          # собирает и запускает систему, ждёт healthcheck
