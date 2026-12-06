@@ -1,3 +1,4 @@
+import { sameRequest, validAmount } from "./operation";
 import {
   Module,
   Controller,
@@ -98,16 +99,11 @@ class TransactionService implements OnModuleInit, OnModuleDestroy {
       throw new BadRequestException("Recipient required");
     if (dto.type !== "TRANSFER" && dto.recipientId)
       throw new BadRequestException("Recipient is only valid for transfer");
-    if (BigInt(dto.amount) > 9223372036854775807n)
+    if (!validAmount(dto.amount))
       throw new BadRequestException("Amount too large");
     const existing = await this.getOrNull(dto.operationId);
     if (existing) {
-      if (
-        existing.user_id !== dto.userId ||
-        existing.recipient_id !== (dto.recipientId ?? null) ||
-        existing.amount !== dto.amount ||
-        existing.type !== dto.type
-      )
+      if (!sameRequest(existing, dto))
         throw new ConflictException(
           "operationId reused with different parameters",
         );
@@ -172,10 +168,28 @@ class TransactionService implements OnModuleInit, OnModuleDestroy {
         })(),
     );
   }
-  async list(userId?: string, limit = 20, offset = 0) {
+  async list(
+    userId?: string,
+    limit = 20,
+    offset = 0,
+    status?: string,
+    type?: string,
+  ) {
+    if (
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 100 ||
+      !Number.isInteger(offset) ||
+      offset < 0
+    )
+      throw new BadRequestException("Invalid pagination");
+    if (status && !["PENDING", "COMPLETED", "FAILED"].includes(status))
+      throw new BadRequestException("Invalid status");
+    if (type && !["DEPOSIT", "WITHDRAWL", "TRANSFER"].includes(type))
+      throw new BadRequestException("Invalid type");
     const rows: Operation[] = await this.db.query(
-      "SELECT * FROM operations WHERE ($1::uuid IS NULL OR user_id=$1) ORDER BY created_at DESC LIMIT $2 OFFSET $3",
-      [userId ?? null, Math.min(limit, 100), offset],
+      "SELECT * FROM operations WHERE ($1::uuid IS NULL OR user_id=$1) AND ($4::text IS NULL OR status=$4) AND ($5::text IS NULL OR type=$5) ORDER BY created_at DESC LIMIT $2 OFFSET $3",
+      [userId ?? null, limit, offset, status ?? null, type ?? null],
     );
     return rows.map((row) => this.view(row));
   }
@@ -262,9 +276,17 @@ class TransactionController {
     @Query("userId") userId?: string,
     @Query("limit") limit?: string,
     @Query("offset") offset?: string,
+    @Query("status") status?: string,
+    @Query("type") type?: string,
   ) {
     this.check(key);
-    return this.service.list(userId, Number(limit ?? 20), Number(offset ?? 0));
+    return this.service.list(
+      userId,
+      Number(limit ?? 20),
+      Number(offset ?? 0),
+      status,
+      type,
+    );
   }
   @Get(":id") get(
     @Headers("x-internal-api-key") key: string,

@@ -30,7 +30,7 @@ interface Account {
   balance: string;
 }
 @Injectable()
-class AuthService implements OnModuleDestroy {
+export class AuthService implements OnModuleDestroy {
   private redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
     lazyConnect: true,
   });

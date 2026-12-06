@@ -1,3 +1,6 @@
+-include .env
+export INTERNAL_API_KEY
+
 .PHONY: setup up down status logs test test-account test-auth test-transaction test-integration demo
 setup:
 	@test -f .env || cp .env.example .env

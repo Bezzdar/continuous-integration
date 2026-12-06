@@ -35,5 +35,6 @@ async function main(){
  const transfers=await Promise.all(Array.from({length:5},()=>operation(alice.data.userId,'TRANSFER','20',bob.data.userId)));assert.ok(transfers.every(x=>x.result.status==='COMPLETED'));console.log('PASS concurrent transfers');
  const finalAlice=await request(9000,`/api/users/${alice.data.userId}`,undefined,'GET',{'x-internal-api-key':key});const finalBob=await request(9000,`/api/users/${bob.data.userId}`,undefined,'GET',{'x-internal-api-key':key});
  assert.equal(finalAlice.data.balance,'210');assert.equal(finalBob.data.balance,'220');console.log('PASS final balances: Alice 210, Bob 220');
+ const list=await request(9002,`/api/transaction?userId=${alice.data.userId}&status=COMPLETED&type=DEPOSIT&limit=5&offset=0`,undefined,'GET',{'x-internal-api-key':key});assert.equal(list.status,200);assert.ok(Array.isArray(list.data));assert.ok(list.data.length<=5);assert.ok(list.data.every(x=>x.type==='DEPOSIT'&&x.status==='COMPLETED'));console.log('PASS filtering and pagination');
 }
 main().catch(error=>{console.error(error);process.exitCode=1;});
