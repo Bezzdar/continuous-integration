@@ -7,7 +7,7 @@
 
 Реализация практических работ 1–5 по дисциплине «Обеспечение непрерывной интеграции» на локальном Arch Linux. Основа — пособие Ю. Ю. Поповой «Node.js: разработка приложений в микросервисной архитектуре с нуля» и приложенные отчёты предыдущих практик. Система состоит из независимых Account, Auth и Transaction, PostgreSQL, Redis и Kafka в режиме KRaft.
 
-**Проверка 6 декабря 2026 г.:** локальная `make test` завершилась с кодом 0. Unit: Account 7, Auth 4, Transaction 7; E2E, финансовый сценарий и три сценария восстановления также пройдены. Все три Docker-образа собраны. В kind проверены готовность всех Deployment, работа финансового сценария через Service и масштабирование Account до двух реплик. Первые четыре [запуска GitHub Actions](https://github.com/Bezzdar/continuous-integration/actions) завершились успешно; ссылки на конкретные логи — в [журнале проверок](docs/verification.md).
+**Проверка 6 декабря 2026 г.:** локальная `make test` завершилась с кодом 0. Unit: Account 7, Auth 4, Transaction 7; E2E, финансовый сценарий и три сценария восстановления также пройдены. Все три Docker-образа собраны. В kind проверены готовность всех Deployment, работа финансового сценария через Service и масштабирование Account до двух реплик. Четыре [запуска GitHub Actions](https://github.com/Bezzdar/continuous-integration/actions) на коммите `bb6d1e7` завершились успешно.
 
 Публичный репозиторий: [Bezzdar/continuous-integration](https://github.com/Bezzdar/continuous-integration).
 
@@ -47,14 +47,13 @@ transaction/             Финансовое API, Saga, миграция, те�
 infrastructure/postgres/ Скрипт создания второй базы
 infrastructure/kubernetes/ Манифесты локального кластера
 scripts/                 E2E, интеграция, recovery и демонстрация
-docs/                    Практики 1–5, архитектура, защита, GitHub
 .github/workflows/       Четыре независимых CI workflow
 compose.yaml, Makefile, .env.example
 ```
 
 ## Подготовка и запуск
 
-Нужны Docker Engine с работающим daemon, Compose, Node.js 22+ и npm. Для Arch Linux см. [подготовку системы](docs/setup-arch.md). На другом Linux установите эквивалентные инструменты.
+Нужны Docker Engine с работающим daemon, Compose, Node.js 22+ и npm. Для Kubernetes также потребуются `kind` и `kubectl`.
 
 ```sh
 make setup       # создаёт локальный .env и устанавливает зависимости из lock-файлов
@@ -91,14 +90,30 @@ make demo
 
 Тесты запускают реальную инфраструктуру. `make demo` регистрирует двух новых пользователей и показывает вход, обновление токена, пополнение, списание, перевод и итоговые остатки. Интеграционный тест также проверяет недостаточность средств, повторный запрос, HTTP 409, повторную доставку Kafka-события, конкурентные операции и фильтрацию. Recovery-тест временно останавливает **только контейнеры этого проекта**: Kafka, Account и Transaction. `make test` и отдельные `make test-*` создают собственный временный Compose project с отдельными томами PostgreSQL, Redis и Kafka. Если основная копия запущена, они временно останавливают только её, после тестов удаляют тестовые тома и возвращают основной стенд. Тестовые пользователи имеют уникальные адреса `example.test`. GitHub Actions запускают тесты в отдельном runner.
 
+## Показ преподавателю
+
+1. Выполните `make up && make status`. Покажите семь запущенных контейнеров и адреса Swagger трёх API. Откройте Kafka UI и два топика: `TransactionSaved`, `BalanceChanged`.
+2. Выполните `make demo`. В логе видны регистрация, вход, refresh, пополнение, списание, перевод, проверка недостаточности средств, HTTP 409 при конфликте `operationId`, повтор Kafka-события и конкурентные операции. Итоговые балансы: 210 и 220 копеек. `WITHDRAWL` написано так по контракту прежней работы.
+3. Покажите [Account CI](https://github.com/Bezzdar/continuous-integration/actions/runs/47646768496), [Auth CI](https://github.com/Bezzdar/continuous-integration/actions/runs/47646768458), [Transaction CI](https://github.com/Bezzdar/continuous-integration/actions/runs/47646768519) и [Integration CI](https://github.com/Bezzdar/continuous-integration/actions/runs/47646768387). В каждом откройте шаг тестирования: видны имена и количество тестов. У трёх сервисных запусков покажите артефакты покрытия.
+4. Если нужно показать тесты локально, выполните `make test`. Команда временно останавливает основной Compose стенд, запускает отдельные тестовые тома и возвращает основной стенд после проверки. Recovery-набор действительно останавливает Kafka и Account и перезапускает Transaction.
+5. Для Kubernetes выполните `kubectl -n continuous-integration get deployments,pods,svc,pvc`: в проверенном kind-кластере Account имеет `2/2`, остальные Deployment — `1/1`. Кластер создан на этом компьютере; на другом его нужно создать и загрузить образы заново.
+
+Порядок объяснения финансовой операции: Transaction сохраняет `PENDING` и outbox, Kafka доставляет `TransactionSaved`, Account атомарно меняет балансы и отправляет `BalanceChanged`, Transaction обновляет статус. Inbox и `operationId` защищают от дублей.
+
 ## GitHub Actions и публикация
 
-[account.yml](.github/workflows/account.yml), [auth.yml](.github/workflows/auth.yml) и [transaction.yml](.github/workflows/transaction.yml) выполняют `npm ci`, форматирование, линтинг, TypeScript, сборку, unit с покрытием и E2E; [integration.yml](.github/workflows/integration.yml) запускает финансовый и recovery-тесты на PostgreSQL, Redis и Kafka. Все workflow срабатывают на push, pull request и `workflow_dispatch`. Названия и количество тестов видны в логах; JSON-отчёты и покрытие публикуются как артефакты. Подробный порядок создания публичного репозитория и просмотра запусков — [docs/github.md](docs/github.md).
+[account.yml](.github/workflows/account.yml), [auth.yml](.github/workflows/auth.yml) и [transaction.yml](.github/workflows/transaction.yml) выполняют `npm ci`, форматирование, линтинг, TypeScript, сборку, unit с покрытием и E2E; [integration.yml](.github/workflows/integration.yml) запускает финансовый и recovery-тесты на PostgreSQL, Redis и Kafka. Все workflow срабатывают на push, pull request и `workflow_dispatch`. Названия и количество тестов видны в логах; JSON-отчёты и покрытие публикуются как артефакты.
 
 ## Kubernetes
 
-Манифесты находятся в [infrastructure/kubernetes/all.yaml](infrastructure/kubernetes/all.yaml); пошаговое развёртывание — в [docs/kubernetes.md](docs/kubernetes.md). Проверены семь Deployment, PVC и probes. Account масштабировался до двух готовых реплик; полный финансовый сценарий прошёл через Service с двумя репликами.
+Манифесты находятся в [infrastructure/kubernetes/all.yaml](infrastructure/kubernetes/all.yaml). Проверены семь Deployment, PVC и probes. Account масштабировался до двух готовых реплик; полный финансовый сценарий прошёл через Service с двумя репликами. Для нового локального кластера:
 
-## Документы для защиты
-
-[Архитектура](docs/architecture.md), [практики 1–5](docs/practice-01.md), [журнал проверок](docs/verification.md), [сценарий защиты](docs/defense.md).
+```sh
+kind create cluster --name ci-lab
+for service in account auth transaction; do
+  docker build -t "ci-${service}:local" "./${service}"
+  kind load docker-image "ci-${service}:local" --name ci-lab
+done
+kubectl apply -f infrastructure/kubernetes/all.yaml
+kubectl -n continuous-integration get deployments,pods,svc,pvc
+```
