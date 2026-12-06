@@ -15,6 +15,7 @@
 - `kubectl apply -f infrastructure/kubernetes/all.yaml` — ресурсы созданы.
 - `kubectl -n continuous-integration get deployments,pods,svc,pvc` — семь Deployment готовы, три PVC Bound.
 - `kubectl -n continuous-integration scale deploy/account --replicas=2` — Account 2/2; полный финансовый сценарий через port-forward прошёл с балансами 210 и 220 копеек.
+- [Четыре GitHub Actions workflow](https://github.com/Bezzdar/continuous-integration/actions) — первые автоматические запуски после push завершились успешно; Docker-образы были собраны внутри CI для E2E и интеграции.
 
 При первом развёртывании Kafka не могла получить доступ к KRaft-контроллеру через Service до readiness. Исправлено указанием `localhost:9093` внутри Kafka Pod. Попытка перенести официальные многоархитектурные образы в kind через `kind load` завершилась ошибкой отсутствующего digest; Kubernetes скачал их из реестра, после чего они запустились.
 
@@ -25,3 +26,4 @@
 3. `kubectl get deployments,pods,svc,pvc` с готовыми ресурсами.
 4. Масштабирование Account 2/2.
 5. Лог финансового сценария через Kubernetes Service.
+6. Четыре зелёных workflow в GitHub Actions и лог сборки Docker-образов.

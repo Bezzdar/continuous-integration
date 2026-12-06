@@ -12,6 +12,7 @@
 - `npm test --prefix account` — 7 passed, 0 failed.
 - `npm run test:e2e --prefix account` — 1 набор passed, 0 failed; CRUD и конфликт email подтверждены на реальном PostgreSQL.
 - `docker compose ps account postgres` — оба контейнера работают, API и база healthy.
+- [GitHub Actions Account, запуск 47646138157](https://github.com/Bezzdar/continuous-integration/actions/runs/47646138157) — `success`; 7 unit и E2E `pass 1`, `fail 0`, загружен артефакт покрытия.
 
 ## Скриншоты для отчёта по ОС ТУСУР 01-2021
 
@@ -20,3 +21,4 @@
 3. Запросы создания, изменения и чтения пользователя без хеша в ответе.
 4. Вывод `npm test` и E2E с числом пройденных проверок.
 5. Состояние контейнеров Account и PostgreSQL.
+6. Лог и артефакт успешного запуска Account в GitHub Actions.

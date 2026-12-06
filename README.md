@@ -1,10 +1,15 @@
 # Continuous Integration — учебный проект микросервисов
 
+[![Account CI](https://github.com/Bezzdar/continuous-integration/actions/workflows/account.yml/badge.svg)](https://github.com/Bezzdar/continuous-integration/actions/workflows/account.yml)
+[![Auth CI](https://github.com/Bezzdar/continuous-integration/actions/workflows/auth.yml/badge.svg)](https://github.com/Bezzdar/continuous-integration/actions/workflows/auth.yml)
+[![Transaction CI](https://github.com/Bezzdar/continuous-integration/actions/workflows/transaction.yml/badge.svg)](https://github.com/Bezzdar/continuous-integration/actions/workflows/transaction.yml)
+[![Integration CI](https://github.com/Bezzdar/continuous-integration/actions/workflows/integration.yml/badge.svg)](https://github.com/Bezzdar/continuous-integration/actions/workflows/integration.yml)
+
 Реализация практических работ 1–5 по дисциплине «Обеспечение непрерывной интеграции» на локальном Arch Linux. Основа — пособие Ю. Ю. Поповой «Node.js: разработка приложений в микросервисной архитектуре с нуля» и приложенные отчёты предыдущих практик. Система состоит из независимых Account, Auth и Transaction, PostgreSQL, Redis и Kafka в режиме KRaft.
 
-**Локальная проверка 6 декабря 2026 г.:** `make test` завершилась с кодом 0. Unit: Account 7, Auth 4, Transaction 7; E2E, финансовый сценарий и три сценария восстановления также пройдены. Все три Docker-образа собраны. В kind проверены готовность всех Deployment, работа финансового сценария через Service и масштабирование Account до двух реплик. **GitHub Actions ещё не запускались:** репозиторий не опубликован и `gh` не авторизован.
+**Проверка 6 декабря 2026 г.:** локальная `make test` завершилась с кодом 0. Unit: Account 7, Auth 4, Transaction 7; E2E, финансовый сценарий и три сценария восстановления также пройдены. Все три Docker-образа собраны. В kind проверены готовность всех Deployment, работа финансового сценария через Service и масштабирование Account до двух реплик. Первые четыре [запуска GitHub Actions](https://github.com/Bezzdar/continuous-integration/actions) завершились успешно; ссылки на конкретные логи — в [журнале проверок](docs/verification.md).
 
-После публикации добавьте реальные бейджи для четырёх workflow. Шаблон и команда для их создания находятся в [инструкции по GitHub](docs/github.md). Пустые или вымышленные бейджи намеренно не показаны.
+Публичный репозиторий: [Bezzdar/continuous-integration](https://github.com/Bezzdar/continuous-integration).
 
 ## Архитектура
 
@@ -96,4 +101,4 @@ make demo
 
 ## Документы для защиты
 
-[Архитектура](docs/architecture.md), [практики 1–5](docs/practice-01.md), [журнал проверок](docs/verification.md), [сценарий защиты](docs/defense.md). Оставшееся ограничение: реальные GitHub Actions будут подтверждены только после публикации и запуска на GitHub.
+[Архитектура](docs/architecture.md), [практики 1–5](docs/practice-01.md), [журнал проверок](docs/verification.md), [сценарий защиты](docs/defense.md).

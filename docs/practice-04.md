@@ -12,6 +12,8 @@ Transaction на порту 9002 сохраняет операцию `PENDING` �
 - `node scripts/integration.mjs` — 1 набор passed, 0 failed. Проверены DEPOSIT, WITHDRAWL, TRANSFER, недостаточность средств, повтор запроса, HTTP 409, повторная отправка Kafka-события, восемь конкурентных пополнений, пять конкурентных переводов, фильтрация и пагинация. Итоговые балансы: 210 и 220 копеек.
 - `node scripts/recovery.mjs` — 1 набор passed, 0 failed; Kafka outage, Account outage и перезапуск Transaction с неопубликованным outbox. Итоговый баланс восстановительного пользователя — 30 копеек.
 - `make test` — код 0, общий локальный прогон.
+- [GitHub Actions Transaction, запуск 47646138104](https://github.com/Bezzdar/continuous-integration/actions/runs/47646138104) — `success`; 7 unit и финансовый E2E `pass 1`, `fail 0`, загружен артефакт покрытия.
+- [GitHub Actions Integration, запуск 47646138114](https://github.com/Bezzdar/continuous-integration/actions/runs/47646138114) — `success`; финансовый и recovery-наборы прошли на PostgreSQL, Redis и Kafka.
 
 ## Скриншоты
 
@@ -21,3 +23,4 @@ Transaction на порту 9002 сохраняет операцию `PENDING` �
 4. HTTP 201/PENDING и последующий COMPLETED или FAILED.
 5. Повторный запрос, HTTP 409 и неизменный баланс.
 6. Логи интеграционного и recovery-наборов с `pass 1`, `fail 0`.
+7. Логи и артефакт успешных запусков Transaction и Integration в GitHub Actions.
