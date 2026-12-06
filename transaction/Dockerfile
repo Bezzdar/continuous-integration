@@ -11,6 +11,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
+COPY migrations ./migrations
 USER node
 EXPOSE 9002
-CMD ["node", "dist/main.js"]
+CMD ["sh", "-c", "node dist/migrate.js && node dist/main.js"]

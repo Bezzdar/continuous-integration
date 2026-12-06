@@ -13,11 +13,14 @@ logs:
 test: test-account test-auth test-transaction test-integration
 test-account:
 	npm test --prefix account
+	npm run test:e2e --prefix account
 test-auth:
 	npm test --prefix auth
+	npm run test:e2e --prefix auth
 test-transaction:
 	npm test --prefix transaction
+	npm run test:e2e --prefix transaction
 test-integration:
-	@echo 'Интеграционный тест ещё не реализован' >&2; exit 1
+	node scripts/integration.mjs
 demo:
-	@echo 'Демонстрация ещё не реализована' >&2; exit 1
+	node scripts/integration.mjs

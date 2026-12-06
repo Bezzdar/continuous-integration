@@ -1,0 +1,464 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: continuous-integration
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: continuous-integration
+data:
+  ACCOUNT_URL: http://account:9000
+  REDIS_URL: redis://redis:6379
+  KAFKA_BROKER: kafka:9092
+  DB_HOST: postgres
+  DB_USER: ci
+  POSTGRES_DB: account
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres-init
+  namespace: continuous-integration
+data:
+  01-create-databases.sql: CREATE DATABASE "transaction" OWNER ci;
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: local-demo-secret
+  namespace: continuous-integration
+type: Opaque
+stringData:
+  POSTGRES_PASSWORD: local_demo_only_change_me
+  JWT_SECRET: local_demo_only_change_me_32_chars_minimum
+  INTERNAL_API_KEY: local_demo_only_change_me
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-data
+  namespace: continuous-integration
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: redis-data
+  namespace: continuous-integration
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: kafka-data
+  namespace: continuous-integration
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgres
+  namespace: continuous-integration
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres}
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:17.6-alpine
+        ports:
+        - containerPort: 5432
+        env:
+        - name: POSTGRES_USER
+          value: ci
+        - name: POSTGRES_DB
+          value: account
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: local-demo-secret
+              key: POSTGRES_PASSWORD
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/postgresql/data
+        - name: postgres-init
+          mountPath: /docker-entrypoint-initdb.d
+        readinessProbe:
+          tcpSocket: {port: 5432}
+          periodSeconds: 5
+        livenessProbe:
+          tcpSocket: {port: 5432}
+          periodSeconds: 10
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: postgres-data
+      - name: postgres-init
+        configMap:
+          name: postgres-init
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: continuous-integration
+spec:
+  selector: {app: postgres}
+  ports:
+  - port: 5432
+    targetPort: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: continuous-integration
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: redis}
+  template:
+    metadata:
+      labels: {app: redis}
+    spec:
+      containers:
+      - name: redis
+        image: redis:7.4.5-alpine
+        ports:
+        - containerPort: 6379
+        env:
+        - name: REDIS_ARGS
+          value: --appendonly yes
+        volumeMounts:
+        - name: data
+          mountPath: /data
+        readinessProbe:
+          tcpSocket: {port: 6379}
+          periodSeconds: 5
+        livenessProbe:
+          tcpSocket: {port: 6379}
+          periodSeconds: 10
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: redis-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: continuous-integration
+spec:
+  selector: {app: redis}
+  ports:
+  - port: 6379
+    targetPort: 6379
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka
+  namespace: continuous-integration
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: kafka}
+  template:
+    metadata:
+      labels: {app: kafka}
+    spec:
+      containers:
+      - name: kafka
+        image: apache/kafka:4.1.2
+        ports:
+        - containerPort: 9092
+        env:
+        - name: KAFKA_NODE_ID
+          value: "1"
+        - name: KAFKA_PROCESS_ROLES
+          value: "broker,controller"
+        - name: KAFKA_CONTROLLER_QUORUM_VOTERS
+          value: "1@kafka:9093"
+        - name: KAFKA_LISTENERS
+          value: "PLAINTEXT://:9092,CONTROLLER://:9093"
+        - name: KAFKA_ADVERTISED_LISTENERS
+          value: "PLAINTEXT://kafka:9092"
+        - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
+          value: "PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT"
+        - name: KAFKA_CONTROLLER_LISTENER_NAMES
+          value: "CONTROLLER"
+        - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
+          value: "1"
+        volumeMounts:
+        - name: data
+          mountPath: /var/lib/kafka/data
+        readinessProbe:
+          tcpSocket: {port: 9092}
+          periodSeconds: 5
+        livenessProbe:
+          tcpSocket: {port: 9092}
+          periodSeconds: 10
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: kafka-data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka
+  namespace: continuous-integration
+spec:
+  selector: {app: kafka}
+  ports:
+  - port: 9092
+    targetPort: 9092
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: account
+  namespace: continuous-integration
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: account}
+  template:
+    metadata:
+      labels: {app: account}
+    spec:
+      containers:
+      - name: account
+        image: ci-account:local
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 9000
+        env:
+        - name: PORT
+          value: "9000"
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: app-config
+              key: DB_HOST
+        - name: DB_USER
+          valueFrom:
+            configMapKeyRef:
+              name: app-config
+              key: DB_USER
+        - name: KAFKA_BROKER
+          valueFrom:
+            configMapKeyRef:
+              name: app-config
+              key: KAFKA_BROKER
+        - name: DB_NAME
+          value: account
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: local-demo-secret
+              key: POSTGRES_PASSWORD
+        - name: INTERNAL_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: local-demo-secret
+              key: INTERNAL_API_KEY
+        readinessProbe:
+          httpGet: {path: /health, port: 9000}
+          periodSeconds: 5
+        livenessProbe:
+          httpGet: {path: /health, port: 9000}
+          periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: account
+  namespace: continuous-integration
+spec:
+  selector: {app: account}
+  ports:
+  - port: 9000
+    targetPort: 9000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: auth
+  namespace: continuous-integration
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: auth}
+  template:
+    metadata:
+      labels: {app: auth}
+    spec:
+      containers:
+      - name: auth
+        image: ci-auth:local
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 9001
+        env:
+        - name: PORT
+          value: "9001"
+        - name: ACCOUNT_URL
+          valueFrom:
+            configMapKeyRef:
+              name: app-config
+              key: ACCOUNT_URL
+        - name: REDIS_URL
+          valueFrom:
+            configMapKeyRef:
+              name: app-config
+              key: REDIS_URL
+        - name: JWT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: local-demo-secret
+              key: JWT_SECRET
+        - name: INTERNAL_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: local-demo-secret
+              key: INTERNAL_API_KEY
+        readinessProbe:
+          httpGet: {path: /health, port: 9001}
+          periodSeconds: 5
+        livenessProbe:
+          httpGet: {path: /health, port: 9001}
+          periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: auth
+  namespace: continuous-integration
+spec:
+  selector: {app: auth}
+  ports:
+  - port: 9001
+    targetPort: 9001
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: transaction
+  namespace: continuous-integration
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: transaction}
+  template:
+    metadata:
+      labels: {app: transaction}
+    spec:
+      containers:
+      - name: transaction
+        image: ci-transaction:local
+        imagePullPolicy: IfNotPresent
+        ports:
+        - containerPort: 9002
+        env:
+        - name: PORT
+          value: "9002"
+        - name: DB_HOST
+          valueFrom:
+            configMapKeyRef:
+              name: app-config
+              key: DB_HOST
+        - name: DB_USER
+          valueFrom:
+            configMapKeyRef:
+              name: app-config
+              key: DB_USER
+        - name: KAFKA_BROKER
+          valueFrom:
+            configMapKeyRef:
+              name: app-config
+              key: KAFKA_BROKER
+        - name: DB_NAME
+          value: transaction
+        - name: DB_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: local-demo-secret
+              key: POSTGRES_PASSWORD
+        - name: INTERNAL_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: local-demo-secret
+              key: INTERNAL_API_KEY
+        readinessProbe:
+          httpGet: {path: /health, port: 9002}
+          periodSeconds: 5
+        livenessProbe:
+          httpGet: {path: /health, port: 9002}
+          periodSeconds: 10
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: transaction
+  namespace: continuous-integration
+spec:
+  selector: {app: transaction}
+  ports:
+  - port: 9002
+    targetPort: 9002
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kafka-ui
+  namespace: continuous-integration
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: kafka-ui}
+  template:
+    metadata:
+      labels: {app: kafka-ui}
+    spec:
+      containers:
+      - name: kafka-ui
+        image: provectuslabs/kafka-ui:v0.7.2
+        ports:
+        - containerPort: 8080
+        env:
+        - name: KAFKA_CLUSTERS_0_NAME
+          value: local
+        - name: KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS
+          value: kafka:9092
+        readinessProbe:
+          tcpSocket: {port: 8080}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-ui
+  namespace: continuous-integration
+spec:
+  selector: {app: kafka-ui}
+  ports:
+  - port: 8080
+    targetPort: 8080

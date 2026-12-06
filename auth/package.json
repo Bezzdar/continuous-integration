@@ -8,7 +8,7 @@
     "lint": "eslint src --max-warnings=0",
     "format:check": "prettier --check \"src/**/*.ts\"",
     "test": "jest --runInBand --verbose",
-    "test:e2e": "jest --runInBand --verbose --testMatch \"**/*.e2e-spec.ts\"",
+    "test:e2e": "node ../scripts/e2e-auth.mjs",
     "start": "node dist/main.js"
   },
   "dependencies": {

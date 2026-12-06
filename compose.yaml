@@ -6,7 +6,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: account
     ports: ['127.0.0.1:5432:5432']
-    volumes: [postgres_data:/var/lib/postgresql/data]
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/01-create-databases.sql:/docker-entrypoint-initdb.d/01-create-databases.sql:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U ci -d account']
       interval: 5s
@@ -25,11 +27,13 @@ services:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_LISTENERS: INTERNAL://:9092,EXTERNAL://:29092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092,EXTERNAL://localhost:29092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+    ports: ["127.0.0.1:29092:29092"]
     volumes: [kafka_data:/var/lib/kafka/data]
     healthcheck:
       test: ['CMD-SHELL', '/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1']
@@ -43,13 +47,17 @@ services:
     ports: ['127.0.0.1:29093:8080']
     depends_on: [kafka]
   account:
+    restart: unless-stopped
     build: ./account
+    command: ["sh", "-c", "node dist/migrate.js && node dist/main.js"]
     environment:
       PORT: 9000
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
       DB_HOST: postgres
       DB_USER: ci
       DB_PASSWORD: ${POSTGRES_PASSWORD}
       DB_NAME: account
+      KAFKA_BROKER: kafka:9092
     ports: ['127.0.0.1:9000:9000']
     depends_on:
       postgres: {condition: service_healthy}
@@ -59,21 +67,42 @@ services:
       interval: 10s
       retries: 10
   auth:
+    restart: unless-stopped
     build: ./auth
     environment:
       PORT: 9001
+      ACCOUNT_URL: http://account:9000
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: ${JWT_SECRET}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
     ports: ['127.0.0.1:9001:9001']
     depends_on:
       redis: {condition: service_healthy}
       account: {condition: service_healthy}
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://localhost:9001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      retries: 10
   transaction:
+    restart: unless-stopped
     build: ./transaction
+    command: ["sh", "-c", "node dist/migrate.js && node dist/main.js"]
     environment:
       PORT: 9002
+      DB_HOST: postgres
+      DB_USER: ci
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      DB_NAME: transaction
+      KAFKA_BROKER: kafka:9092
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY}
     ports: ['127.0.0.1:9002:9002']
     depends_on:
       postgres: {condition: service_healthy}
       kafka: {condition: service_healthy}
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://localhost:9002/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      retries: 10
 volumes:
   postgres_data:
   redis_data:

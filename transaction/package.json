@@ -8,8 +8,9 @@
     "lint": "eslint src --max-warnings=0",
     "format:check": "prettier --check \"src/**/*.ts\"",
     "test": "jest --runInBand --verbose",
-    "test:e2e": "jest --runInBand --verbose --testMatch \"**/*.e2e-spec.ts\"",
-    "start": "node dist/main.js"
+    "test:e2e": "node ../scripts/integration.mjs",
+    "start": "node dist/main.js",
+    "migrate": "node dist/migrate.js"
   },
   "dependencies": {
     "@nestjs/common": "11.1.9",

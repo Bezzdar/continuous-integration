@@ -1,3 +1,4 @@
+import { FinanceWorker } from "./finance";
 import {
   Module,
   Controller,
@@ -10,6 +11,8 @@ import {
   NotFoundException,
   ConflictException,
   Injectable,
+  Headers,
+  UnauthorizedException,
   OnModuleInit,
   OnModuleDestroy,
 } from "@nestjs/common";
@@ -119,31 +122,59 @@ class HealthController {
 @Controller("api/users")
 class AccountController {
   constructor(private readonly service: AccountService) {}
-  @Post() create(@Body() dto: CreateUserDto) {
+  @Post() create(
+    @Body() dto: CreateUserDto,
+    @Headers("x-internal-api-key") key: string,
+  ) {
+    if (key !== (process.env.INTERNAL_API_KEY ?? "test_only_internal_key"))
+      throw new UnauthorizedException();
     return this.service.create(dto);
   }
-  @Get() list() {
+  private check(key: string) {
+    if (key !== (process.env.INTERNAL_API_KEY ?? "test_only_internal_key"))
+      throw new UnauthorizedException();
+  }
+  @Get() list(@Headers("x-internal-api-key") key: string) {
+    this.check(key);
     return this.service.list();
   }
-  @Get(":id") get(@Param("id") id: string) {
+  @Get(":id") get(
+    @Param("id") id: string,
+    @Headers("x-internal-api-key") key: string,
+  ) {
+    this.check(key);
     return this.service.get(id);
   }
-  @Patch(":id") update(@Param("id") id: string, @Body() dto: UpdateUserDto) {
+  @Patch(":id") update(
+    @Param("id") id: string,
+    @Body() dto: UpdateUserDto,
+    @Headers("x-internal-api-key") key: string,
+  ) {
+    this.check(key);
     return this.service.update(id, dto);
   }
-  @Delete(":id") remove(@Param("id") id: string) {
+  @Delete(":id") remove(
+    @Param("id") id: string,
+    @Headers("x-internal-api-key") key: string,
+  ) {
+    this.check(key);
     return this.service.remove(id);
   }
 }
 @Controller("internal/users")
 class InternalController {
   constructor(private readonly service: AccountService) {}
-  @Get("by-email/:email") credentials(@Param("email") email: string) {
+  @Get("by-email/:email") credentials(
+    @Param("email") email: string,
+    @Headers("x-internal-api-key") key: string,
+  ) {
+    if (key !== (process.env.INTERNAL_API_KEY ?? "test_only_internal_key"))
+      throw new UnauthorizedException();
     return this.service.credentials(email);
   }
 }
 @Module({
   controllers: [HealthController, AccountController, InternalController],
-  providers: [AccountService],
+  providers: [AccountService, FinanceWorker],
 })
 export class AppModule {}
