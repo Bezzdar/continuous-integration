@@ -22,7 +22,7 @@ flowchart LR
 
 ## Запуск
 
-Требуются Docker Engine, Compose, Node.js 22+ и npm. Выполнить `make setup`, затем `make up`. Проверить `make status` и `make logs`. Остановить без удаления томов: `make down`.
+Требуются Docker Engine, Compose, Node.js 22+ и npm. Подготовка Arch Linux описана в [docs/setup-arch.md](docs/setup-arch.md). Выполнить `make setup`, затем `make up`. Проверить `make status` и `make logs`. Остановить без удаления томов: `make down`.
 
 Swagger: [Account](http://localhost:9000/docs), [Auth](http://localhost:9001/docs), [Transaction](http://localhost:9002/docs). [Kafka UI](http://localhost:29093).
 
