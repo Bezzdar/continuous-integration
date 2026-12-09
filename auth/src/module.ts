@@ -7,11 +7,13 @@ import {
   Headers,
   UnauthorizedException,
   ConflictException,
+  ServiceUnavailableException,
+  Logger,
   Injectable,
   OnModuleDestroy,
 } from "@nestjs/common";
 import { IsEmail, IsString, MinLength } from "class-validator";
-import { ApiProperty } from "@nestjs/swagger";
+import { ApiBearerAuth, ApiProperty, ApiResponse } from "@nestjs/swagger";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import Redis from "ioredis";
@@ -38,27 +40,64 @@ interface Account {
 }
 @Injectable()
 export class AuthService implements OnModuleDestroy {
+  private logger = new Logger(AuthService.name);
   private redis = new Redis(process.env.REDIS_URL ?? "redis://localhost:6379", {
     lazyConnect: true,
+    connectTimeout: 2000,
+    commandTimeout: 3000,
+    maxRetriesPerRequest: 1,
   });
   private accountUrl = process.env.ACCOUNT_URL ?? "http://localhost:9000";
   private accessSecret = requiredSecret("JWT_ACCESS_SECRET");
   private refreshSecret = requiredSecret("JWT_REFRESH_SECRET");
   private key = requiredSecret("INTERNAL_API_KEY");
+  constructor() {
+    this.redis.on("error", () => this.logger.warn("Redis connection error"));
+  }
   async onModuleDestroy() {
     this.redis.disconnect();
   }
   private async account(path: string, init?: RequestInit) {
-    const response = await fetch(this.accountUrl + path, {
-      ...init,
-      headers: {
-        "content-type": "application/json",
-        "x-internal-api-key": this.key,
-      },
-    });
+    let response: Response;
+    try {
+      response = await fetch(this.accountUrl + path, {
+        ...init,
+        signal: AbortSignal.timeout(5000),
+        headers: {
+          "content-type": "application/json",
+          "x-internal-api-key": this.key,
+        },
+      });
+    } catch {
+      this.logger.error("Account request failed");
+      throw new ServiceUnavailableException("Account unavailable");
+    }
+    if (response.status >= 500 || [401, 403].includes(response.status)) {
+      this.logger.error(`Account returned HTTP ${response.status}`);
+      throw new ServiceUnavailableException("Account unavailable");
+    }
     return response;
   }
+  private async withRedis<T>(operation: () => Promise<T>): Promise<T> {
+    try {
+      return await operation();
+    } catch {
+      this.logger.error("Redis operation failed");
+      throw new ServiceUnavailableException("Session storage unavailable");
+    }
+  }
+  async ready() {
+    await Promise.all([
+      this.withRedis(() => this.redis.ping()),
+      this.account("/ready").then((response) => {
+        if (!response.ok)
+          throw new ServiceUnavailableException("Account unavailable");
+      }),
+    ]);
+    return { status: "ok" };
+  }
   async register(dto: Credentials) {
+    await this.withRedis(() => this.redis.ping());
     const hash = await bcrypt.hash(dto.password, 12);
     const response = await this.account("/api/users", {
       method: "POST",
@@ -66,7 +105,8 @@ export class AuthService implements OnModuleDestroy {
     });
     if (response.status === 409)
       throw new ConflictException("Email already exists");
-    if (!response.ok) throw new UnauthorizedException("Account unavailable");
+    if (!response.ok)
+      throw new ServiceUnavailableException("Account unavailable");
     const user = (await response.json()) as Account;
     return this.tokens(user);
   }
@@ -95,7 +135,9 @@ export class AuthService implements OnModuleDestroy {
       this.refreshSecret,
       { expiresIn: "7d" },
     );
-    await this.redis.set("refresh:" + jti, user.id, "EX", 7 * 24 * 3600);
+    await this.withRedis(() =>
+      this.redis.set("refresh:" + jti, user.id, "EX", 7 * 24 * 3600),
+    );
     return { userId: user.id, accessToken, refreshToken };
   }
   async refresh(dto: Refresh) {
@@ -110,7 +152,9 @@ export class AuthService implements OnModuleDestroy {
     }
     if (payload.typ !== "refresh" || !payload.jti || !payload.sub)
       throw new UnauthorizedException();
-    const id = await this.redis.getdel("refresh:" + payload.jti);
+    const id = await this.withRedis(() =>
+      this.redis.getdel("refresh:" + payload.jti),
+    );
     if (!id || id !== payload.sub) throw new UnauthorizedException();
     const response = await this.account("/api/users/" + id);
     if (!response.ok) throw new UnauthorizedException();
@@ -136,24 +180,42 @@ class HealthController {
     return { status: "ok" };
   }
 }
+@Controller("ready")
+class ReadinessController {
+  constructor(private readonly service: AuthService) {}
+  @Get() check() {
+    return this.service.ready();
+  }
+}
+@ApiResponse({ status: 503, description: "Dependency unavailable" })
 @Controller("api/auth")
 class AuthController {
   constructor(private readonly service: AuthService) {}
+  @ApiResponse({ status: 201, description: "Registered" })
+  @ApiResponse({ status: 400, description: "Invalid credentials" })
+  @ApiResponse({ status: 409, description: "Email already exists" })
   @Post("register") register(@Body() dto: Credentials) {
     return this.service.register(dto);
   }
+  @ApiResponse({ status: 201, description: "Authenticated" })
+  @ApiResponse({ status: 401, description: "Invalid credentials" })
   @Post("login") login(@Body() dto: Credentials) {
     return this.service.login(dto);
   }
+  @ApiResponse({ status: 201, description: "Tokens rotated" })
+  @ApiResponse({ status: 401, description: "Invalid refresh token" })
   @Post("refresh") refresh(@Body() dto: Refresh) {
     return this.service.refresh(dto);
   }
+  @ApiResponse({ status: 200, description: "Current user" })
+  @ApiResponse({ status: 401, description: "Invalid access token" })
+  @ApiBearerAuth()
   @Get("me") me(@Headers("authorization") header: string | undefined) {
     return this.service.me(header);
   }
 }
 @Module({
-  controllers: [HealthController, AuthController],
+  controllers: [HealthController, ReadinessController, AuthController],
   providers: [AuthService],
 })
 export class AppModule {}

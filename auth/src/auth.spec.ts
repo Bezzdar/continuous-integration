@@ -1,4 +1,7 @@
-import { UnauthorizedException } from "@nestjs/common";
+import {
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from "@nestjs/common";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { AuthService } from "./module";
@@ -7,7 +10,9 @@ describe("AuthService", () => {
   it("hashes a registration password and issues tokens", async () => {
     const set = jest.fn().mockResolvedValue("OK");
     const service = new AuthService();
-    Object.assign(service, { redis: { set } });
+    Object.assign(service, {
+      redis: { set, ping: jest.fn().mockResolvedValue("PONG") },
+    });
     const fetchMock = jest.spyOn(global, "fetch").mockResolvedValue({
       ok: true,
       status: 201,
@@ -40,6 +45,33 @@ describe("AuthService", () => {
     ).toThrow();
     expect(set).toHaveBeenCalledTimes(1);
   });
+  it("reports unavailable Account as HTTP 503", async () => {
+    const service = new AuthService();
+    Object.assign(service, {
+      redis: { ping: jest.fn().mockResolvedValue("PONG") },
+    });
+    jest.spyOn(global, "fetch").mockRejectedValue(new Error("offline"));
+    await expect(
+      service.register({
+        email: "student@example.test",
+        password: "StrongPass123",
+      }),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+  it("does not create an account when Redis is unavailable", async () => {
+    const service = new AuthService();
+    Object.assign(service, {
+      redis: { ping: jest.fn().mockRejectedValue(new Error("offline")) },
+    });
+    const fetchMock = jest.spyOn(global, "fetch");
+    await expect(
+      service.register({
+        email: "student@example.test",
+        password: "StrongPass123",
+      }),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
   it("rejects a wrong password", async () => {
     const hash = await bcrypt.hash("correct-password", 4);
     const service = new AuthService();
@@ -60,11 +92,15 @@ describe("AuthService", () => {
   });
   it("rejects a consumed refresh token", async () => {
     const service = new AuthService();
-    Object.assign(service, {
-      redis: { getdel: jest.fn().mockResolvedValue(null) },
-    });
-    await expect(
-      service.refresh({ refreshToken: "used" }),
-    ).rejects.toBeInstanceOf(UnauthorizedException);
+    const getdel = jest.fn().mockResolvedValue(null);
+    Object.assign(service, { redis: { getdel } });
+    const refreshToken = jwt.sign(
+      { sub: "user-1", typ: "refresh", jti: "used" },
+      "unit_test_only_secret_32_characters_JWT_REFRESH_SECRET",
+    );
+    await expect(service.refresh({ refreshToken })).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+    expect(getdel).toHaveBeenCalledWith("refresh:used");
   });
 });

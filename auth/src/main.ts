@@ -12,7 +12,11 @@ async function main() {
     app,
     SwaggerModule.createDocument(
       app,
-      new DocumentBuilder().setTitle("auth").setVersion("1.0").build(),
+      new DocumentBuilder()
+        .setTitle("auth")
+        .setVersion("1.0")
+        .addBearerAuth()
+        .build(),
     ),
   );
   await app.listen(Number(process.env.PORT ?? 9001), "0.0.0.0");

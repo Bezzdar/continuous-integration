@@ -110,6 +110,28 @@ make demo
 
 Тесты запускают реальную инфраструктуру. `make demo` регистрирует двух новых пользователей и показывает вход, обновление токена, пополнение, списание, перевод и итоговые остатки. Интеграционный тест также проверяет недостаточность средств, повторный запрос, HTTP 409, повторную доставку Kafka-события, конкурентные операции и фильтрацию. Recovery-тест временно останавливает **только контейнеры этого проекта**: Kafka, Account и Transaction. `make test` и отдельные `make test-*` создают собственный временный Compose project с отдельными томами PostgreSQL, Redis и Kafka. Если основная копия запущена, они временно останавливают только её, после тестов удаляют тестовые тома и возвращают основной стенд. Тестовые пользователи имеют уникальные адреса `example.test`. GitHub Actions запускают тесты в отдельном runner.
 
+### Дополнительные интеграционные тесты Auth
+
+`make test-integration` включает семь независимых HTTP-тестов из `scripts/integration-auth.mjs` и два сценария отказа из `scripts/integration-auth-recovery.mjs`. Используются настоящие Account, Auth, PostgreSQL и Redis, без моков. Проверяются хеширование и сохранение пароля, уникальность email, DTO, вход, атомарная ротация refresh-токена, JWT и внутренний API-ключ. При остановке Account или Redis ожидается HTTP 503; после восстановления регистрация должна работать. Старые финансовые и recovery-сценарии сохранены.
+
+Для запуска только HTTP-проверок на уже запущенном стенде (Node.js 22, из корня проекта):
+
+```sh
+node --env-file=.env --test scripts/integration-auth.mjs
+```
+
+Для диагностики регистрации:
+
+```sh
+docker compose ps -a
+docker compose logs --tail=100 auth account redis postgres
+docker compose up -d --build --wait auth
+```
+
+HTTP 400 означает ошибку DTO, 409 — занятый email, 503 — недоступную зависимость. Проверка Redis до создания пользователя снижает риск частичной регистрации, но не делает PostgreSQL и Redis единой атомарной транзакцией: если Redis откажет после INSERT, следует восстановить Redis и выполнить вход с ранее заданным паролем. При HTTP 500 нужны логи, а не удаление томов.
+
+Новые проверки требуют фактического запуска в Docker Compose; исторические результаты от 6 декабря выше относятся к исходной версии проекта.
+
 ## Показ преподавателю
 
 1. Выполните `make up && make status`. Покажите семь запущенных контейнеров и адреса Swagger трёх API. Откройте Kafka UI и два топика: `TransactionSaved`, `BalanceChanged`.
@@ -137,3 +159,7 @@ done
 kubectl apply -f infrastructure/kubernetes/all.yaml
 kubectl -n continuous-integration get deployments,pods,svc,pvc
 ```
+
+### Восстановление и проверки готовности
+
+Долгоживущие сервисы Compose используют `restart: unless-stopped`; `kafka-init` остаётся одноразовым. Auth и Account сохраняют `/health` для liveness и используют `/ready` в Compose healthcheck. Account проверяет PostgreSQL (`SELECT 1`), Auth проверяет Redis и готовность Account. Transaction сохраняет прежнюю проверку. Это не проверка полной готовности Kafka или всех бизнес-операций.

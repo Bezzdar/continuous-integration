@@ -10,6 +10,9 @@ cleanup() {
   result=$?
   trap - EXIT
   cleanup_result=0
+  if [[ "$result" != 0 ]]; then
+    docker compose logs --tail=100 || true
+  fi
   docker compose down --volumes || cleanup_result=1
   if [[ "$main_was_running" == 1 ]]; then
     unset COMPOSE_PROJECT_NAME
@@ -39,8 +42,10 @@ case "$mode" in
     npm run test:e2e --prefix transaction
     ;;
   integration)
-    node scripts/integration.mjs
-    node scripts/recovery.mjs
+    node --test scripts/integration-auth.mjs
+    node --test scripts/integration.mjs
+    node --test scripts/integration-auth-recovery.mjs
+    node --test scripts/recovery.mjs
     ;;
   all)
     npm test --prefix account
@@ -49,8 +54,10 @@ case "$mode" in
     npm run test:e2e --prefix auth
     npm test --prefix transaction
     npm run test:e2e --prefix transaction
-    node scripts/integration.mjs
-    node scripts/recovery.mjs
+    node --test scripts/integration-auth.mjs
+    node --test scripts/integration.mjs
+    node --test scripts/integration-auth-recovery.mjs
+    node --test scripts/recovery.mjs
     ;;
   *)
     printf 'Unknown test mode: %s\n' "$mode" >&2

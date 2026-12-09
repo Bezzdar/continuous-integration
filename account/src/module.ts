@@ -9,6 +9,7 @@ import {
   Body,
   Param,
   NotFoundException,
+  ServiceUnavailableException,
   ConflictException,
   Injectable,
   Headers,
@@ -52,6 +53,14 @@ class AccountService implements OnModuleInit, OnModuleDestroy {
   }
   async onModuleDestroy() {
     await this.db.destroy();
+  }
+  async ready() {
+    try {
+      await this.db.query("SELECT 1");
+    } catch {
+      throw new ServiceUnavailableException("Database unavailable");
+    }
+    return { status: "ok" };
   }
   async create(input: CreateUserDto) {
     try {
@@ -120,6 +129,13 @@ class HealthController {
     return { status: "ok" };
   }
 }
+@Controller("ready")
+class ReadinessController {
+  constructor(private readonly service: AccountService) {}
+  @Get() check() {
+    return this.service.ready();
+  }
+}
 @Controller("api/users")
 class AccountController {
   constructor(private readonly service: AccountService) {}
@@ -175,7 +191,12 @@ class InternalController {
   }
 }
 @Module({
-  controllers: [HealthController, AccountController, InternalController],
+  controllers: [
+    HealthController,
+    ReadinessController,
+    AccountController,
+    InternalController,
+  ],
   providers: [AccountService, FinanceWorker],
 })
 export class AppModule {}
